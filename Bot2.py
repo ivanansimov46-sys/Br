@@ -1,23 +1,36 @@
 import asyncio
 import logging
 import sqlite3
-from aiohttp import web
-from cryptography.fernet import Fernet
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-# --- ТОКЕН И КЛЮЧ ВНУТРИ КОДА ---
 TOKEN = "8677596208:AAGG3LYj_1L_vtLv4Xi30pOjzx4bsDgKTM8"
-FERNET_KEY = "X8mP2vN5qR9wT4yU7iL1kJ3hG6fD0sA2cB5vN8mQ4wE="
 PORT = 10000
 
-fernet = Fernet(FERNET_KEY.encode())
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
+
+# --- Фейковый веб-сервер для Render ---
+class SimpleHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+
+    def log_message(self, format, *args):
+        pass # Отключаем спам в логах
+
+def run_server():
+    server = HTTPServer(('0.0.0.0', PORT), SimpleHandler)
+    server.serve_forever()
+
+# -------------------------------------
 
 def init_db():
     conn = sqlite3.connect("accounts.db")
@@ -81,8 +94,7 @@ async def process_nickname(message: Message, state: FSMContext):
 
 @dp.message(AddAccount.password)
 async def process_password(message: Message, state: FSMContext):
-    encrypted_pwd = fernet.encrypt(message.text.strip().encode()).decode()
-    await state.update_data(password=encrypted_pwd)
+    await state.update_data(password=message.text.strip())
     await state.set_state(AddAccount.lvl)
     await message.answer("📝 Шаг 4/8: Введи Уровень (LVL):")
 
@@ -122,7 +134,7 @@ async def process_car(message: Message, state: FSMContext):
                 (data['server'], data['nickname'], data['password'], data['lvl'], data['balance'], data['reg_place'], data['provider'], data['car']))
     conn.commit()
     conn.close()
-    await message.answer(f"✅ Аккаунт {data['nickname']} сохранён (пароль зашифрован)!", reply_markup=main_kb())
+    await message.answer(f"✅ Аккаунт {data['nickname']} сохранён!", reply_markup=main_kb())
 
 @dp.callback_query(F.data == "list_acc")
 async def list_accounts(callback: CallbackQuery):
@@ -166,13 +178,7 @@ async def view_acc(callback: CallbackQuery):
         await list_accounts(callback)
         return
         
-    srv, nick, enc_pwd, lvl, bal, reg, prov, car = row
-    
-    try:
-        pwd = fernet.decrypt(enc_pwd.encode()).decode()
-    except Exception:
-        pwd = "Ошибка расшифровки"
-
+    srv, nick, pwd, lvl, bal, reg, prov, car = row
     text = f"📦 Данные аккаунта:\n\n🌐 Сервер: {srv}\n👤 Ник: {nick}\n🔑 Пароль: {pwd}\n⭐ Уровень: {lvl}\n💰 Баланс: {bal}\n🚗 Машина: {car}\n\n📍 Регистрация:\n🏙 Город: {reg}\n📡 Провайдер: {prov}"
     
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -199,20 +205,10 @@ async def back_main(callback: CallbackQuery, state: FSMContext):
     await callback.message.edit_text("👋 Меню склада:", reply_markup=main_kb())
     await callback.answer()
 
-async def handle(request):
-    return web.Response(text="Bot is running!")
-
-async def start_web_server():
-    app = web.Application()
-    app.router.add_get("/", handle)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, '0.0.0.0', PORT)
-    await site.start()
-
 async def main():
-    asyncio.create_task(start_web_server())
-    print("Бот склада запущен с шифрованием!")
+    # Запускаем фейковый сервер в отдельном потоке (чтобы Render увидел порт)
+    threading.Thread(target=run_server, daemon=True).start()
+    print("Бот склада запущен!")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
