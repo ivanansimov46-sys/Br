@@ -40,8 +40,8 @@ provider = State()
 car = State()
 def main_kb():
 return InlineKeyboardMarkup(inline_keyboard=[
-[InlineKeyboardButton(text="➕ Добавить аккаунт", callback_data="add_acc")],
-[InlineKeyboardButton(text="📋 Список аккаунтов (Склад)", callback_data="list_acc")]
+[InlineKeyboardButton(text="📦 Получить аккаунт (Склад)", callback_data="list_acc")],
+[InlineKeyboardButton(text="➕ Добавить аккаунт", callback_data="add_acc")]
 ])
 @dp.message(Command("start"))
 async def cmd_start(message: Message, state: FSMContext):
@@ -110,7 +110,7 @@ kb = InlineKeyboardMarkup(inline_keyboard=[
 [InlineKeyboardButton(text="➕ Добавить первый аккаунт", callback_data="add_acc")],
 [InlineKeyboardButton(text="◀️ В меню", callback_data="back_main")]
 ])
-await callback.message.edit_text("📭 На складе пока пусто! Добавь свой первый акк.", reply_markup=kb)
+await callback.message.edit_text("📭 На складе пусто! Все аккаунты проданы или ещё не добавлены.", reply_markup=kb)
 await callback.answer()
 return
 buttons = []
@@ -120,7 +120,7 @@ buttons.append([InlineKeyboardButton(text=f"🎮 [{srv}] {nick}", callback_data=
 buttons.append([InlineKeyboardButton(text="➕ Добавить ещё", callback_data="add_acc")])
 buttons.append([InlineKeyboardButton(text="◀️ В главное меню", callback_data="back_main")])
 kb = InlineKeyboardMarkup(inline_keyboard=buttons)
-await callback.message.edit_text("📋 Выбери аккаунт для просмотра данных:", reply_markup=kb)
+await callback.message.edit_text("📦 Выбери аккаунт, чтобы забрать данные для выдачи:", reply_markup=kb)
 await callback.answer()
 @dp.callback_query(F.data.startswith("view_"))
 async def view_acc(callback: CallbackQuery):
@@ -131,15 +131,16 @@ cur.execute("SELECT server, nickname, password, lvl, balance, reg_place, provide
 row = cur.fetchone()
 conn.close()
 if not row:
-await callback.answer("Аккаунт не найден или уже удалён!", show_alert=True)
+await callback.answer("Аккаунт уже продан или удалён!", show_alert=True)
+await list_accounts(callback)
 return
 srv, nick, pwd, lvl, bal, reg, prov, car = row
-text = f"📌 Карточка аккаунта:\n\n🌐 Сервер: {srv}\n👤 Ник: {nick}\n🔑 Пароль: {pwd}\n⭐ Уровень: {lvl}\n💰 Баланс: {bal}\n🚗 Машина: {car}\n\n📍 Рег. данные (для покупателя):\n🏙 Место рег.: {reg}\n📡 Провайдер: {prov}\n"
+text = f"📦 Данные аккаунта для выдачи:\n\n🌐 Сервер: {srv}\n👤 Логин / Ник: {nick}\n🔑 Пароль: {pwd}\n⭐ Уровень: {lvl}\n💰 Баланс: {bal}\n🚗 Машина: {car}\n\n📍 Регистрационные данные:\n🏙 Город: {reg}\n📡 Провайдер: {prov}\n\n*(Нажми на ник или пароль, чтобы быстро скопировать)*"
 kb = InlineKeyboardMarkup(inline_keyboard=[
-[InlineKeyboardButton(text="🗑 Продан / Удалить со склада", callback_data=f"del{acc_id}")],
-[InlineKeyboardButton(text="◀️ Назад к списку", callback_data="list_acc")]
+[InlineKeyboardButton(text="✅ Продан (Удалить со склада навсегда)", callback_data=f"del{acc_id}")],
+[InlineKeyboardButton(text="◀️ Назад к списку аккаунтов", callback_data="list_acc")]
 ])
-await callback.message.edit_text(text, reply_markup=kb)
+await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
 await callback.answer()
 @dp.callback_query(F.data.startswith("del_"))
 async def delete_acc(callback: CallbackQuery):
@@ -149,7 +150,7 @@ cur = conn.cursor()
 cur.execute("DELETE FROM accounts WHERE id = ?", (acc_id,))
 conn.commit()
 conn.close()
-await callback.answer("✅ Аккаунт продан и удалён со склада!", show_alert=True)
+await callback.answer("💥 Аккаунт продан и моментально стёрт из базы!", show_alert=True)
 await list_accounts(callback)
 @dp.callback_query(F.data == "back_main")
 async def back_main(callback: CallbackQuery, state: FSMContext):
